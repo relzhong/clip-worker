@@ -42,6 +42,12 @@ const DEFAULT_CONFIG: AppConfig = {
   chunkSize: 5 * 1024 * 1024,
 };
 
+const APPLE_SHORTCUTS = [
+  { file: 'Clip-Send-Text.shortcut', title: 'Send Text', desc: 'Send clipboard or selected text' },
+  { file: 'Clip-Send-File.shortcut', title: 'Send Image / File', desc: 'Send screenshot, photo or file' },
+  { file: 'Clip-Receive.shortcut', title: 'Receive Latest', desc: 'Copy latest text/image or save file' },
+] as const;
+
 export function App() {
   const [room, setRoom] = createSignal(parseRoomFromPath(location.pathname));
   const [authRequired, setAuthRequired] = createSignal(false);
@@ -75,6 +81,10 @@ export function App() {
   const [expandedIds, setExpandedIds] = createSignal<Set<number>>(new Set());
   const [confirmClear, setConfirmClear] = createSignal(false);
   const [lightboxItem, setLightboxItem] = createSignal<ClipItem | null>(null);
+  const [showShortcuts, setShowShortcuts] = createSignal(false);
+  const [readyShortcuts, setReadyShortcuts] = createSignal<Set<string>>(new Set());
+  const [copiedShortcut, setCopiedShortcut] = createSignal('');
+  const [zoomQrFile, setZoomQrFile] = createSignal('');
 
   const [uploads, setUploads] = createSignal<UploadTask[]>([]);
   const [dragging, setDragging] = createSignal(false);
@@ -179,7 +189,11 @@ export function App() {
   onMount(() => {
     const onPopState = () => setRoom(parseRoomFromPath(location.pathname));
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setLightboxItem(null);
+      if (e.key === 'Escape') {
+        if (zoomQrFile()) setZoomQrFile('');
+        else if (showShortcuts()) setShowShortcuts(false);
+        else setLightboxItem(null);
+      }
     };
     const onPaste = (e: ClipboardEvent) => {
       if (!authenticated()) return;
@@ -435,6 +449,29 @@ export function App() {
     });
   };
 
+  const openShortcuts = async () => {
+    setShowShortcuts(true);
+    try {
+      const resp = await fetch('/shortcuts/manifest.json', { cache: 'no-cache' });
+      if (resp.ok) {
+        const data = (await resp.json()) as { files?: string[] };
+        setReadyShortcuts(new Set(data.files ?? []));
+      }
+    } catch {
+      // ignore
+    }
+  };
+
+  const copyShortcutUrl = async (file: string) => {
+    const url = `${location.origin}/shortcuts/${file}`;
+    if (await copyText(url)) {
+      setCopiedShortcut(file);
+      setTimeout(() => {
+        if (copiedShortcut() === file) setCopiedShortcut('');
+      }, 1500);
+    }
+  };
+
   const expireDays = () => Math.max(1, Math.round(config().fileExpireSeconds / 86400));
 
   const statusLabel = () => {
@@ -545,6 +582,10 @@ export function App() {
                 {deviceName()}
               </button>
             </Show>
+
+            <button class="btn btn-ghost" type="button" onClick={() => void openShortcuts()}>
+              Shortcuts
+            </button>
 
             <Show when={authRequired()}>
               <button class="btn btn-ghost" type="button" onClick={handleLogout}>
@@ -821,6 +862,78 @@ export function App() {
 
       <Show when={dragging()}>
         <div class="drop-mask">Drop files to upload to /{room()}</div>
+      </Show>
+
+      <Show when={showShortcuts()}>
+        <div class="modal-mask" onClick={() => setShowShortcuts(false)}>
+          <div class="modal" onClick={(e) => e.stopPropagation()}>
+            <div class="hdr">
+              <strong style={{ 'font-size': '16px' }}>Apple Shortcuts (iOS / macOS)</strong>
+              <button class="btn btn-ghost" type="button" onClick={() => setShowShortcuts(false)}>
+                ✕
+              </button>
+            </div>
+            <div class="file-meta">
+              Scan with iPhone Camera or download directly. Enter server password when importing.
+            </div>
+            <For each={APPLE_SHORTCUTS}>
+              {(sc) => {
+                const isReady = () => readyShortcuts().has(sc.file);
+                return (
+                  <div class="sc-card">
+                    <div class="file-info" style={{ flex: 1 }}>
+                      <span class="file-name">{sc.title}</span>
+                      <span class="file-meta">{sc.desc}</span>
+                      <Show
+                        when={isReady()}
+                        fallback={<span class="file-meta">Not signed yet (run shortcuts/apple/build.sh on macOS)</span>}
+                      >
+                        <div style={{ display: 'flex', gap: '6px', 'margin-top': '6px', 'flex-wrap': 'wrap' }}>
+                          <a class="btn" href={`/shortcuts/${sc.file}`} download={sc.file}>
+                            Download
+                          </a>
+                          <button
+                            class="btn btn-ghost"
+                            type="button"
+                            onClick={() => void copyShortcutUrl(sc.file)}
+                          >
+                            {copiedShortcut() === sc.file ? 'Copied' : 'Copy link'}
+                          </button>
+                        </div>
+                      </Show>
+                    </div>
+                    <Show when={isReady()}>
+                      <img
+                        class="sc-qr"
+                        src={`/api/shortcuts/qr?file=${encodeURIComponent(sc.file)}`}
+                        alt={`QR for ${sc.title}`}
+                        loading="lazy"
+                        onClick={() => setZoomQrFile(sc.file)}
+                      />
+                    </Show>
+                  </div>
+                );
+              }}
+            </For>
+          </div>
+        </div>
+      </Show>
+
+      <Show when={zoomQrFile()}>
+        {(file) => (
+          <div class="lightbox" onClick={() => setZoomQrFile('')}>
+            <div class="qr-zoom" onClick={(e) => e.stopPropagation()}>
+              <img src={`/api/shortcuts/qr?file=${encodeURIComponent(file())}`} alt={file()} />
+              <strong style={{ 'font-size': '14px' }}>{file().replace(/\.shortcut$/, '')}</strong>
+              <span style={{ 'font-size': '11.5px', color: '#475569', 'word-break': 'break-all' }}>
+                {location.origin}/shortcuts/{file()}
+              </span>
+            </div>
+            <button class="btn" type="button" onClick={() => setZoomQrFile('')}>
+              Close
+            </button>
+          </div>
+        )}
       </Show>
 
       <Show when={lightboxItem()}>

@@ -257,6 +257,18 @@ async function runTests() {
   assert.equal(resetChanges.reset, true);
   assert.equal(resetChanges.items.length, 0);
 
+  // 10. Apple Shortcuts QR SVG & missing shortcut 404 (not SPA HTML)
+  const qrRes = await fetch(`${BASE}/api/shortcuts/qr?file=Clip-Send-Text.shortcut`);
+  assert.equal(qrRes.status, 200);
+  assert.match(qrRes.headers.get('content-type') || '', /image\/svg\+xml/);
+  assert.ok((await qrRes.text()).includes('<svg'));
+
+  const badQrRes = await fetch(`${BASE}/api/shortcuts/qr?file=evil.shortcut`);
+  assert.equal(badQrRes.status, 404);
+
+  const missingShortcut = await fetch(`${BASE}/shortcuts/Clip-Send-Text.shortcut`);
+  assert.equal(missingShortcut.status, 404);
+
   ws.close();
   console.log('ALL E2E SMOKE TESTS PASSED!');
 }

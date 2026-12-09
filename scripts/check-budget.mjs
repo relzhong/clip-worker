@@ -19,7 +19,7 @@ function walk(dir) {
   return out;
 }
 
-const files = walk(DIST_DIR);
+const files = walk(DIST_DIR).filter((f) => !f.replace(/\\/g, '/').includes('/shortcuts/'));
 let totalRaw = 0;
 let totalGzip = 0;
 let totalBrotli = 0;

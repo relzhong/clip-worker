@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import { renderSVG } from 'uqr';
 import type { BootstrapResponse, MultipartPartResult } from '../../shared/types';
 import {
   buildSessionCookie,
@@ -48,6 +49,29 @@ async function requireAuth(c: { req: { raw: Request }; env: Env }): Promise<bool
 
 // Health check
 app.get('/api/health', (c) => c.json({ ok: true }));
+
+const ALLOWED_SHORTCUTS = new Set([
+  'Clip-Send-Text.shortcut',
+  'Clip-Send-File.shortcut',
+  'Clip-Receive.shortcut',
+]);
+
+// On-demand SVG QR code for Apple Shortcut downloads (zero frontend QR library overhead)
+app.get('/api/shortcuts/qr', (c) => {
+  const file = c.req.query('file') || '';
+  if (!ALLOWED_SHORTCUTS.has(file)) {
+    return c.json({ error: 'Unknown shortcut' }, 404);
+  }
+  const downloadUrl = new URL(`/shortcuts/${file}`, c.req.url).toString();
+  const svg = renderSVG(downloadUrl, { ecc: 'M', border: 2 });
+  return new Response(svg, {
+    status: 200,
+    headers: {
+      'Content-Type': 'image/svg+xml; charset=utf-8',
+      'Cache-Control': 'public, max-age=86400',
+    },
+  });
+});
 
 // Login -> issues 7-day HttpOnly session cookie
 app.post('/api/login', async (c) => {
@@ -123,7 +147,13 @@ app.get('/api/bootstrap', async (c) => {
 // Auth guard for all remaining /api/* routes
 app.use('/api/*', async (c, next) => {
   const path = c.req.path;
-  if (path === '/api/health' || path === '/api/login' || path === '/api/logout' || path === '/api/bootstrap') {
+  if (
+    path === '/api/health' ||
+    path === '/api/login' ||
+    path === '/api/logout' ||
+    path === '/api/bootstrap' ||
+    path === '/api/shortcuts/qr'
+  ) {
     return next();
   }
   if (!(await requireAuth(c))) {
@@ -501,6 +531,10 @@ app.all('/api/*', (c) => c.json({ error: 'API route not found' }, 404));
 app.all('*', async (c) => {
   if (c.req.method !== 'GET' && c.req.method !== 'HEAD') {
     return c.text('Method Not Allowed', 405);
+  }
+  // Never serve index.html for missing downloadable shortcut files
+  if (c.req.path.startsWith('/shortcuts/')) {
+    return c.text('Shortcut file not found', 404);
   }
   if (!c.env.ASSETS) {
     return c.text('Frontend assets not configured', 404);
