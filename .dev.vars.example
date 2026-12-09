@@ -1,0 +1,3 @@
+# Copy to .dev.vars for local development with `wrangler dev`.
+# Leave empty to disable auth locally, or set a password to test login flow.
+AUTH_PASSWORD=

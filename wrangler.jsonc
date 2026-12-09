@@ -1,0 +1,68 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "clip-worker",
+  "main": "worker/src/index.ts",
+  "compatibility_date": "2025-09-20",
+  "workers_dev": true,
+
+  "routes": [
+    {
+      "pattern": "clip.chatflowing.com",
+      "custom_domain": true
+    }
+  ],
+
+  // Static assets built by Vite (`dist/client`).
+  // MUST use "none" so browser downloads (/api/files/:id) are never hijacked by SPA fallback.
+  "assets": {
+    "directory": "./dist/client",
+    "binding": "ASSETS",
+    "not_found_handling": "none"
+  },
+
+  "vars": {
+    "MAX_TEXT_LENGTH": "100000",
+    "MAX_FILE_SIZE": "104857600",
+    "FILE_EXPIRE_SECONDS": "604800",
+    "FILE_TOTAL_LIMIT": "8589934592",
+    "DEFAULT_PAGE_SIZE": "10"
+  },
+
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "clip-worker-db",
+      "database_id": "752f8039-e22c-4712-966b-051a5a3f69ad",
+      "migrations_dir": "migrations"
+    }
+  ],
+
+  "r2_buckets": [
+    {
+      "binding": "BUCKET",
+      "bucket_name": "clip-worker-files"
+    }
+  ],
+
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "ROOM_HUB",
+        "class_name": "RoomHub"
+      }
+    ]
+  },
+
+  // SQLite-backed Durable Objects (eligible for Cloudflare Workers Free plan)
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["RoomHub"]
+    }
+  ],
+
+  // Periodic cleanup of expired R2 files & old sync tombstones
+  "triggers": {
+    "crons": ["*/15 * * * *"]
+  }
+}
