@@ -524,17 +524,44 @@ app.get('/api/ws', async (c) => {
   );
 });
 
+// Self-destructing Service Worker to cleanly evict legacy clip9 PWA caches & SW registrations
+// on browsers that previously visited this domain.
+const KILL_SW_JS = `self.addEventListener('install', () => self.skipWaiting());
+self.addEventListener('activate', (e) => {
+  e.waitUntil(
+    caches.keys()
+      .then((keys) => Promise.all(keys.map((k) => caches.delete(k))))
+      .then(() => self.registration.unregister())
+      .then(() => self.clients.matchAll({ type: 'window' }))
+      .then((clients) => Promise.all(clients.map((c) => c.navigate(c.url))))
+  );
+});
+`;
+
+app.get('/sw.js', () => {
+  return new Response(KILL_SW_JS, {
+    status: 200,
+    headers: {
+      'Content-Type': 'application/javascript; charset=utf-8',
+      'Cache-Control': 'no-store',
+      'Service-Worker-Allowed': '/',
+    },
+  });
+});
+
 // Unknown /api/* routes -> JSON 404 (never fall through to SPA HTML)
 app.all('/api/*', (c) => c.json({ error: 'API route not found' }, 404));
+
+const STATIC_EXT_RE = /\.(?:js|mjs|css|map|json|webmanifest|png|jpe?g|webp|gif|svg|ico|woff2?|ttf|shortcut)$/i;
 
 // SPA fallback for fixed URL room paths (e.g. /, /work, /iphone)
 app.all('*', async (c) => {
   if (c.req.method !== 'GET' && c.req.method !== 'HEAD') {
     return c.text('Method Not Allowed', 405);
   }
-  // Never serve index.html for missing downloadable shortcut files
-  if (c.req.path.startsWith('/shortcuts/')) {
-    return c.text('Shortcut file not found', 404);
+  // Never serve index.html for missing downloadable shortcuts or static assets
+  if (c.req.path.startsWith('/shortcuts/') || STATIC_EXT_RE.test(c.req.path)) {
+    return c.text('Not Found', 404);
   }
   if (!c.env.ASSETS) {
     return c.text('Frontend assets not configured', 404);
