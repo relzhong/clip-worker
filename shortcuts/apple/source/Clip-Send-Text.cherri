@@ -1,0 +1,79 @@
+// 发送【文本】到 clip-worker（纯文本 / 富文本自动剥 HTML / UTF-8 规范化）。
+// 与「发送文件」拆开：判型交给用户，避免剪贴板格式名误判。
+#define name Clip-Send-Text
+#define inputs file, image, text, url, pdf
+#define from sharesheet,quickactions,menubar
+#define noinput getclipboard
+#define color blue
+#define version 26
+
+#include 'actions/web'
+#include 'actions/text'
+#include 'actions/sharing'
+#include 'actions/device'
+
+#question qServerURL "服务器地址，默认 https://clip.chatflowing.com" "https://clip.chatflowing.com"
+#question qRoomName "房间名，与网页端路径一致；默认 default" "default"
+#question qPassword "全局访问密码（未设密码留空）" ""
+#question qDeviceName "设备名称，显示在消息卡片上（如 iPhone / Mac）" "iPhone"
+
+// 使用 File 请求体发纯文本，避免 Shortcuts JSON 请求体无法传字典变量的问题。
+action 'downloadurl' rawUpload(text url: 'WFURL', variable body: 'WFRequestVariable', dictionary! headers: 'WFHTTPHeaders') {
+    "WFHTTPMethod": "POST",
+    "WFHTTPBodyType": "File"
+}
+
+@endpoint = text(qServerURL)
+@room = text(qRoomName)
+@password = text(qPassword)
+@deviceName = text(qDeviceName)
+
+@endpoint = replaceText('^\s+|\s+$', '', @endpoint, true, true)
+@endpoint = replaceText('/+$', "", @endpoint, true, true)
+@room = replaceText('^\s+|\s+$', '', @room, true, true)
+if !@room { @room = "default" }
+if !@endpoint {
+    alert("请先编辑快捷指令顶部的服务器地址。")
+    stop()
+}
+
+@encodedRoom = urlEncode(@room)
+@encodedDevice = urlEncode(@deviceName)
+
+@source = ShortcutInput
+if !@source { @source = getClipboard() }
+@amount = count(@source)
+if @amount != 1 {
+    alert("请复制一段文字后运行，或从分享菜单发送一项。")
+    stop()
+}
+
+// 直接取纯文本（不要先 getFirstItem），再通过 URL 编解码把 UTF-16 规范为 UTF-8。
+@asText = getText(@source)
+@encoded = urlEncode(@asText)
+@normalized = urlDecode(@encoded)
+
+@uploadURL = "{@endpoint}/api/items?room={@encodedRoom}&device={@encodedDevice}"
+@response = rawUpload(@uploadURL, @normalized, {"Authorization":"Bearer {@password}", "Content-Type":"text/plain; charset=utf-8"})
+
+@record = getDictionary(@response)
+@error = getValue(@record, "error")
+if @error {
+    alert("发送失败：{@error}")
+    stop()
+}
+
+@itemObj = getValue(@record, "item")
+@itemDict = getDictionary(@itemObj)
+@savedID = getValue(@itemDict, "id")
+if !@savedID {
+    alert("服务器未确认保存，请检查地址与密码。")
+    stop()
+}
+
+@modelName = getDeviceDetail('Device Model')
+@model = getText(@modelName)
+if @model != "Mac" {
+    vibrate()
+}
+showNotification("已发送文本 #{@savedID}", "Clip", false)

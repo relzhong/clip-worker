@@ -1,0 +1,71 @@
+// 发送【图片 / 文件】到 clip-worker（multipart 表单上传，原样保留文件名与扩展名）。
+#define name Clip-Send-File
+#define inputs file, image, text, url, pdf
+#define from sharesheet,quickactions,menubar
+#define noinput getclipboard
+#define color blue
+#define version 26
+
+#include 'actions/web'
+#include 'actions/text'
+#include 'actions/sharing'
+#include 'actions/device'
+
+#question qServerURL "服务器地址，默认 https://clip.chatflowing.com" "https://clip.chatflowing.com"
+#question qRoomName "房间名，与网页端路径一致；默认 default" "default"
+#question qPassword "全局访问密码（未设密码留空）" ""
+#question qDeviceName "设备名称，显示在消息卡片上（如 iPhone / Mac）" "iPhone"
+
+@endpoint = text(qServerURL)
+@room = text(qRoomName)
+@password = text(qPassword)
+@deviceName = text(qDeviceName)
+
+@endpoint = replaceText('^\s+|\s+$', '', @endpoint, true, true)
+@endpoint = replaceText('/+$', "", @endpoint, true, true)
+@room = replaceText('^\s+|\s+$', '', @room, true, true)
+if !@room { @room = "default" }
+if !@endpoint {
+    alert("请先编辑快捷指令顶部的服务器地址。")
+    stop()
+}
+
+@encodedRoom = urlEncode(@room)
+@encodedDevice = urlEncode(@deviceName)
+
+@source = ShortcutInput
+if !@source { @source = getClipboard() }
+@amount = count(@source)
+if @amount != 1 {
+    alert("请复制图片/文件后运行，或从分享菜单选择一项发送。")
+    stop()
+}
+@item = getFirstItem(@source)
+
+// 字段 file 的值由 source/patch_shortcut.py 在编译后改为 WFItemType=5 并指向 @item。
+@uploadURL = "{@endpoint}/api/upload?room={@encodedRoom}&device={@encodedDevice}"
+@response = formRequest(@uploadURL, "POST", {"file": "PLACEHOLDER"}, {"Authorization":"Bearer {@password}"})
+
+@record = getDictionary(@response)
+@error = getValue(@record, "error")
+if @error {
+    alert("发送失败：{@error}")
+    stop()
+}
+
+@itemObj = getValue(@record, "item")
+@itemDict = getDictionary(@itemObj)
+@savedID = getValue(@itemDict, "id")
+if !@savedID {
+    alert("服务器未确认保存，请检查地址与密码。")
+    stop()
+}
+
+const nameVal = getValue(@itemDict, "fileName")
+@savedName = getText(nameVal)
+@modelName = getDeviceDetail('Device Model')
+@model = getText(@modelName)
+if @model != "Mac" {
+    vibrate()
+}
+showNotification("已发送 {@savedName}", "Clip", false)

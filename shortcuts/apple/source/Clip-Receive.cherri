@@ -1,0 +1,110 @@
+// 拉取 clip-worker 房间内最新一条内容：
+//   - 文本 -> 直接写入剪贴板
+//   - 图片 -> 自动下载并直接写入剪贴板
+//   - 文件 -> 原名弹出保存位置
+#define name Clip-Receive
+#define color green
+#define version 26
+#define from menubar,spotlight,search,watch
+
+#include 'actions/web'
+#include 'actions/text'
+#include 'actions/sharing'
+#include 'actions/documents'
+#include 'actions/device'
+
+#question qServerURL "服务器地址，默认 https://clip.chatflowing.com" "https://clip.chatflowing.com"
+#question qRoomName "房间名，与发送端一致；默认 default" "default"
+#question qPassword "全局访问密码（未设密码留空）" ""
+
+@rawEndpoint = text(qServerURL)
+@endpoint = getText(@rawEndpoint)
+@rawRoom = text(qRoomName)
+@room = getText(@rawRoom)
+@password = text(qPassword)
+
+@endpoint = replaceText('^\s+|\s+$', '', @endpoint, true, true)
+@endpoint = replaceText('/+$', "", @endpoint, true, true)
+@room = replaceText('^\s+|\s+$', '', @room, true, true)
+if !@room { @room = "default" }
+if !@endpoint {
+    alert("请先编辑快捷指令顶部的服务器地址。")
+    stop()
+}
+
+@encodedRoom = urlEncode(@room)
+@response = downloadURL("{@endpoint}/api/items/latest?room={@encodedRoom}", {"Authorization":"Bearer {@password}", "Accept":"application/json", "Cache-Control":"no-cache"})
+
+@record = getDictionary(@response)
+@error = getValue(@record, "error")
+if @error {
+    alert("获取失败：{@error}")
+    stop()
+}
+
+@itemObj = getValue(@record, "item")
+@itemDict = getDictionary(@itemObj)
+const idVal = getValue(@itemDict, "id")
+@itemID = getText(idVal)
+const kindVal = getValue(@itemDict, "kind")
+@kind = getText(kindVal)
+const nameVal = getValue(@itemDict, "fileName")
+@filename = getText(nameVal)
+
+@modelName = getDeviceDetail('Device Model')
+@model = getText(@modelName)
+
+if @kind == "text" {
+    @content = getValue(@itemDict, "content")
+    if !@content {
+        alert("服务器没有返回文本内容。")
+        stop()
+    }
+    setClipboard(@content, true)
+    if @model == "Mac" {
+        showNotification("已接收文本，已复制到剪贴板", "Clip", false)
+    }
+    if @model != "Mac" {
+        vibrate()
+    }
+    stop()
+}
+
+if !@itemID {
+    alert("未找到可下载的附件。")
+    stop()
+}
+
+@download = downloadURL("{@endpoint}/api/files/{@itemID}?room={@encodedRoom}", {"Authorization":"Bearer {@password}", "Cache-Control":"no-cache"})
+
+if @kind == "image" {
+    @picture = getFirstItem(@download)
+    setClipboard(@picture, true)
+    if @model == "Mac" {
+        showNotification("已接收图片，已复制到剪贴板", "Clip", false)
+    }
+    if @model != "Mac" {
+        vibrate()
+    }
+    stop()
+}
+
+if @filename {
+    @named = setName(@download, @filename)
+    @saved = saveFilePrompt(@named, false)
+    if @model == "Mac" {
+        reveal(@saved)
+    }
+    if @model != "Mac" {
+        vibrate()
+    }
+    stop()
+}
+
+@savedRaw = saveFilePrompt(@download, false)
+if @model == "Mac" {
+    reveal(@savedRaw)
+}
+if @model != "Mac" {
+    vibrate()
+}
