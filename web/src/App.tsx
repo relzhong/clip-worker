@@ -703,6 +703,11 @@ export function App() {
                 {(item) => {
                   const isLong = () => (item.content?.length ?? 0) > 420 || (item.content?.split('\n').length ?? 0) > 8;
                   const isExpanded = () => expandedIds().has(item.id);
+                  const trailingNewlines = () => {
+                    const m = /(?:\r?\n)+$/.exec(item.content || '');
+                    return m ? m[0].replace(/\r\n/g, '\n').length : 0;
+                  };
+                  const displayText = () => (item.content || '').replace(/(?:\r?\n)+$/, '');
                   return (
                     <article class="card">
                       <div class="card-top">
@@ -752,7 +757,14 @@ export function App() {
                           fallback={
                             <>
                               <pre class={`text-body ${isLong() && !isExpanded() ? 'text-clamped' : ''}`}>
-                                {item.content}
+                                {displayText()}
+                                <Show when={trailingNewlines() > 0}>
+                                  <span
+                                    class="nl-mark"
+                                    data-nl={trailingNewlines() === 1 ? '↵' : `↵×${trailingNewlines()}`}
+                                    title={`Ends with ${trailingNewlines()} trailing newline${trailingNewlines() > 1 ? 's' : ''}`}
+                                  />
+                                </Show>
                               </pre>
                               <Show when={isLong()}>
                                 <button

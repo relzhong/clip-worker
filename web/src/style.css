@@ -279,6 +279,20 @@ textarea {
   user-select: text;
 }
 
+.nl-mark::after {
+  content: attr(data-nl);
+  display: inline-block;
+  margin-left: 3px;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.4;
+  vertical-align: baseline;
+  user-select: none;
+}
+
 .text-clamped {
   display: -webkit-box;
   -webkit-line-clamp: 8;
