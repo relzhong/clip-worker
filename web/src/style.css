@@ -45,6 +45,8 @@ body {
   font-size: 15px;
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
+  user-select: none;
+  caret-color: transparent;
 }
 
 button,
@@ -52,6 +54,12 @@ input,
 textarea {
   font: inherit;
   color: inherit;
+}
+
+input,
+textarea {
+  user-select: text;
+  caret-color: auto;
 }
 
 .wrap {
@@ -268,6 +276,7 @@ textarea {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 13.5px;
   line-height: 1.55;
+  user-select: text;
 }
 
 .text-clamped {
@@ -326,6 +335,7 @@ textarea {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  user-select: text;
 }
 
 .file-meta {
